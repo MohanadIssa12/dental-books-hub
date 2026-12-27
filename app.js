@@ -26,6 +26,8 @@ const els = {
   emptyState: document.getElementById("emptyState"),
   resetEmptyBtn: document.getElementById("resetEmptyBtn"),
   globalSearch: document.getElementById("globalSearch"),
+  searchForm: document.getElementById("searchForm"),
+  searchSuggestions: document.getElementById("searchSuggestions"),
   formatFilter: document.getElementById("formatFilter"),
   sortSelect: document.getElementById("sortSelect"),
   comparisonBody: document.getElementById("comparisonBody"),
@@ -158,9 +160,119 @@ function getBookCountsBySpecialty() {
   return counts;
 }
 
+const SPECIALTY_ALIASES = {
+  implants: ["زرع", "زراعة", "زراعه", "امبلانت", "implant", "implants", "implantology"],
+  general: ["شامل", "طوارئ", "عام", "امتياز", "اكسفورد", "oxford", "emergency", "general"],
+  anatomy: ["تشريح", "اناتومي", "مورفولوجي", "نحت", "anatomy", "morphology", "occlusion", "carving"],
+  histology: ["انسجة", "أنسجة", "اجنة", "أجنة", "هستو", "histology", "embryology"],
+  pathology: ["امراض", "أمراض", "باثو", "تشخيص", "فموي", "pathology", "oral medicine", "diagnosis"],
+  operative: ["تحفظي", "علاج تحفظي", "حشو", "حشوات", "كمبوزيت", "operative", "restorative", "conservative"],
+  endo: ["عصب", "جذور", "علاج الجذور", "سحب عصب", "اندو", "endodontics", "endo", "root canal"],
+  prostho: ["تركيبات", "تيجان", "جسور", "اطقم", "بروستو", "prosthodontics", "prostho", "crown", "bridge", "denture"],
+  perio: ["لثة", "لثه", "بيريو", "تنظيف جير", "periodontics", "periodontology", "perio", "gum"],
+  surgery: ["جراحة", "جراحه", "خلع", "فكين", "سيرجري", "surgery", "oral surgery", "extraction", "omfs"],
+  anesthesia: ["تخدير", "بنج", "ادوية", "أدوية", "فارما", "مسكن", "مضاد", "anesthesia", "pharmacology", "pharm", "drugs"],
+  ortho: ["تقويم", "اورثو", "orthodontics", "ortho", "braces"],
+  pediatric: ["اطفال", "أطفال", "بيدو", "لبني", "pediatric", "paediatric", "pedodontics", "pedo"],
+  radiology: ["اشعة", "أشعة", "اشعه", "بانوراما", "راديولوجي", "radiology", "radiography", "x-ray", "cbct"],
+  materials: ["مواد", "ماتيريال", "سيمنت", "سيراميك", "dental materials", "materials", "biomaterials"]
+};
+
+function normalizeText(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, "") // remove Arabic diacritics
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .trim();
+}
+
+function getSpecialtyMatchScore(spec, rawQuery) {
+  const q = normalizeText(rawQuery);
+  if (!q) return 0;
+
+  const qNoAl = q.startsWith("ال") && q.length > 2 ? q.slice(2) : q;
+  const arName = normalizeText(spec.name);
+  const arNoAl = arName.startsWith("ال") ? arName.slice(2) : arName;
+  const enName = normalizeText(spec.en);
+  const aliases = (SPECIALTY_ALIASES[spec.id] || []).map(normalizeText);
+  const arWords = arName.split(/\s+/).flatMap((w) => (w.startsWith("ال") ? [w, w.slice(2)] : [w]));
+  const enWords = enName.split(/\s+/);
+
+  // Highest priority: exact match
+  if (arName === q || arNoAl === qNoAl || enName === q || aliases.includes(q)) return 100;
+  // Next: starts with query (full name or any word in name)
+  if (arName.startsWith(q) || arNoAl.startsWith(qNoAl) || enName.startsWith(q)) return 85;
+  if (arWords.some((w) => w.startsWith(q) || w.startsWith(qNoAl))) return 75;
+  if (enWords.some((w) => w.startsWith(q))) return 70;
+  if (aliases.some((a) => a.startsWith(q) || a.startsWith(qNoAl))) return 65;
+  // Lower: contains anywhere
+  if (arName.includes(q) || arNoAl.includes(qNoAl) || enName.includes(q)) return 40;
+  if (aliases.some((a) => a.includes(q) || a.includes(qNoAl))) return 35;
+
+  return 0;
+}
+
+function getMatchingSpecialties(rawQuery) {
+  const specs = SPECIALTIES.filter((s) => s.id !== "all");
+  const q = normalizeText(rawQuery);
+  if (!q) return specs;
+
+  return specs
+    .map((spec) => ({ spec, score: getSpecialtyMatchScore(spec, q) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map((item) => item.spec);
+}
+
+function renderSearchSuggestions() {
+  const q = state.query.trim();
+  if (!q) {
+    els.searchSuggestions.classList.add("hidden");
+    els.searchSuggestions.innerHTML = "";
+    return;
+  }
+
+  const matched = getMatchingSpecialties(q);
+  if (matched.length === 0) {
+    els.searchSuggestions.classList.add("hidden");
+    els.searchSuggestions.innerHTML = "";
+    return;
+  }
+
+  els.searchSuggestions.classList.remove("hidden");
+  els.searchSuggestions.innerHTML = `
+    <span class="suggestion-label">تخصصات مطابقة (${matched.length}):</span>
+    ${matched
+      .map(
+        (spec) => `
+          <button type="button" class="suggestion-chip" data-pick-specialty="${spec.id}">
+            <span>${escapeHtml(spec.name)}</span>
+            <small>${escapeHtml(spec.en)}</small>
+          </button>
+        `
+      )
+      .join("")}
+  `;
+}
+
 function renderHubCards() {
   const counts = getBookCountsBySpecialty();
-  const specs = SPECIALTIES.filter((s) => s.id !== "all");
+  const hasQuery = state.query.trim().length > 0;
+  const specs = hasQuery
+    ? getMatchingSpecialties(state.query)
+    : SPECIALTIES.filter((s) => s.id !== "all");
+
+  if (specs.length === 0) {
+    els.hubGrid.innerHTML = `
+      <div class="empty-state" style="grid-column:1 / -1;padding:28px 18px;">
+        <p style="margin:0 0 10px;">لا يوجد تخصص يطابق "<strong>${escapeHtml(state.query.trim())}</strong>"، لكن يمكنك مشاهدة الكتب المطابقة في القسم بالأسفل.</p>
+        <button type="button" class="secondary-btn" data-reset-search="true">مسح البحث وإظهار كل التخصصات</button>
+      </div>
+    `;
+    return;
+  }
 
   els.hubGrid.innerHTML = specs
     .map((spec) => {
@@ -264,47 +376,55 @@ function selectSpecialty(specId, shouldScroll = true) {
 
 function renderSpecialtyChips() {
   const counts = getBookCountsBySpecialty();
+  const hasQuery = state.query.trim().length > 0;
+  const visibleSpecs = hasQuery
+    ? [SPECIALTIES[0], ...getMatchingSpecialties(state.query)]
+    : SPECIALTIES;
 
-  els.specialtyChips.innerHTML = SPECIALTIES.map((spec) => {
-    const count = spec.id === "all" ? BOOKS.length : counts[spec.id] || 0;
-    const isActive = state.specialty === spec.id;
-    return `
-      <button
-        type="button"
-        class="chip ${isActive ? "active" : ""}"
-        role="tab"
-        aria-selected="${isActive}"
-        data-specialty="${spec.id}"
-      >
-        <span>${escapeHtml(spec.name)}</span>
-        <span class="chip-count">${count}</span>
-      </button>
-    `;
-  }).join("");
+  els.specialtyChips.innerHTML = visibleSpecs
+    .map((spec) => {
+      const count = spec.id === "all" ? BOOKS.length : counts[spec.id] || 0;
+      const isActive = state.specialty === spec.id;
+      return `
+        <button
+          type="button"
+          class="chip ${isActive ? "active" : ""}"
+          role="tab"
+          aria-selected="${isActive}"
+          data-specialty="${spec.id}"
+        >
+          <span>${escapeHtml(spec.name)}</span>
+          <span class="chip-count">${count}</span>
+        </button>
+      `;
+    })
+    .join("");
 }
 
 function getFilteredBooks() {
-  const q = state.query.trim().toLowerCase();
+  const q = normalizeText(state.query);
+  const matchedSpecIds = q ? new Set(getMatchingSpecialties(q).map((s) => s.id)) : null;
 
   const filtered = BOOKS.filter((book) => {
     if (state.specialty !== "all" && book.specialty !== state.specialty) return false;
     if (state.format !== "all" && book.format !== state.format) return false;
 
     if (q) {
+      if (matchedSpecIds && matchedSpecIds.has(book.specialty)) return true;
       const spec = getSpecialty(book.specialty);
-      const haystack = [
-        book.title,
-        book.arTitle,
-        book.author,
-        book.publisher,
-        book.replaces,
-        book.summary,
-        book.bestFor,
-        spec.name,
-        spec.en
-      ]
-        .join(" ")
-        .toLowerCase();
+      const haystack = normalizeText(
+        [
+          book.title,
+          book.arTitle,
+          book.author,
+          book.publisher,
+          book.replaces,
+          book.summary,
+          book.bestFor,
+          spec.name,
+          spec.en
+        ].join(" ")
+      );
       return haystack.includes(q);
     }
     return true;
@@ -576,10 +696,55 @@ function resetFilters() {
   state.query = "";
   els.globalSearch.value = "";
   els.formatFilter.value = "all";
+  renderSearchSuggestions();
   renderHubCards();
   renderSpecialtyChips();
   renderSpecialtyBanner();
   renderBooks();
+}
+
+function handleSearchInput(value) {
+  state.query = value;
+  // If user clears the search box completely, restore full default site view & order
+  if (!value.trim()) {
+    state.specialty = "all";
+  } else if (state.specialty !== "all") {
+    const matched = getMatchingSpecialties(value);
+    if (matched.length > 0 && !matched.some((s) => s.id === state.specialty)) {
+      state.specialty = "all";
+    }
+  }
+  renderSearchSuggestions();
+  renderHubCards();
+  renderSpecialtyChips();
+  renderSpecialtyBanner();
+  renderBooks();
+}
+
+function handleSearchSubmit() {
+  const q = state.query.trim();
+  if (!q) {
+    resetFilters();
+    return;
+  }
+
+  const matched = getMatchingSpecialties(q);
+  if (matched.length === 1) {
+    // Only one specialty matches: open that specialty directly!
+    selectSpecialty(matched[0].id, true);
+  } else if (matched.length > 1) {
+    // Multiple specialties share the prefix/keyword: show only those in the Specialties Hub
+    state.specialty = "all";
+    renderHubCards();
+    renderSpecialtyChips();
+    renderSpecialtyBanner();
+    renderBooks();
+    document.getElementById("specialties-hub").scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    // No specialty match: scroll to catalog to show matching books
+    renderBooks();
+    document.getElementById("catalog").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 /* ---------- Events ---------- */
@@ -587,8 +752,17 @@ function bindEvents() {
   els.themeToggle.addEventListener("click", toggleTheme);
 
   els.globalSearch.addEventListener("input", (e) => {
-    state.query = e.target.value;
-    renderBooks();
+    handleSearchInput(e.target.value);
+  });
+
+  els.globalSearch.addEventListener("search", (e) => {
+    // Native clear (×) button on <input type="search">
+    if (!e.target.value) handleSearchInput("");
+  });
+
+  els.searchForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    handleSearchSubmit();
   });
 
   els.formatFilter.addEventListener("change", (e) => {
@@ -603,7 +777,10 @@ function bindEvents() {
 
   els.clearFiltersBtn.addEventListener("click", resetFilters);
   els.resetEmptyBtn.addEventListener("click", resetFilters);
-  els.showAllFromHubBtn.addEventListener("click", () => selectSpecialty("all", true));
+  els.showAllFromHubBtn.addEventListener("click", () => {
+    resetFilters();
+    document.getElementById("catalog").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 
   els.specialtyChips.addEventListener("click", (e) => {
     const chip = e.target.closest("[data-specialty]");
@@ -611,8 +788,18 @@ function bindEvents() {
     selectSpecialty(chip.dataset.specialty, false);
   });
 
-  // Global delegated navigation for specialty hub cards, spotlight, quick level pills, and direct book opens
+  // Global delegated navigation for specialty hub cards, suggestions, spotlight, quick level pills, and direct book opens
   document.addEventListener("click", (e) => {
+    const pickSpecBtn = e.target.closest("[data-pick-specialty]");
+    if (pickSpecBtn) {
+      selectSpecialty(pickSpecBtn.dataset.pickSpecialty, true);
+      return;
+    }
+    const resetSearchBtn = e.target.closest("[data-reset-search]");
+    if (resetSearchBtn) {
+      resetFilters();
+      return;
+    }
     const openSpecBtn = e.target.closest("[data-open-specialty]");
     if (openSpecBtn) {
       selectSpecialty(openSpecBtn.dataset.openSpecialty, true);

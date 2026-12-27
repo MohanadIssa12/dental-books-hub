@@ -76,8 +76,8 @@
             بدل ما تضيع وقتك في مراجع من 1,000 صفحة مليانة تفاصيل مملة، جمعنالك أقوى الكتب المختصرة والمصوّرة والعملية التي توصل لك المعلومة الدقيقة في دقائق وبأسهل أسلوب ممكن.
           </p>
 
-          <div class="hero-search-wrap">
-            <label for="globalSearch" class="sr-only">ابحث عن كتاب أو تخصص أو مؤلف</label>
+          <form class="hero-search-wrap" id="searchForm" role="search">
+            <label for="globalSearch" class="sr-only">ابحث عن تخصص أو كتاب أو مؤلف</label>
             <svg class="search-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -86,11 +86,12 @@
               type="search"
               id="globalSearch"
               class="hero-search"
-              placeholder="ابحث باسم الكتاب، التخصص، المؤلف، أو المرجع الضخم (مثلاً: Endodontics, At a Glance, تقويم)..."
+              placeholder="ابحث باسم التخصص أو أول حروفه (مثلاً: زراع، عصب، تقويم، Im، Or) أو اسم الكتاب..."
               autocomplete="off"
             />
-            <span class="kbd-hint" aria-hidden="true">/</span>
-          </div>
+            <button type="submit" class="search-submit-btn" id="searchSubmitBtn">بحث</button>
+          </form>
+          <div class="search-suggestions hidden" id="searchSuggestions" role="listbox" aria-label="نتائج مطابقة للتخصصات"></div>
 
           <div class="hero-quick-levels" aria-label="اختر مرحلتك الدراسية">
             <span class="levels-label">ابدأ بسرعة حسب مستواك:</span>
